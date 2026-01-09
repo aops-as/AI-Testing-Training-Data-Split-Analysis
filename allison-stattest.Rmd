@@ -1,0 +1,243 @@
+---
+title: "mix"
+author: "Allison Shen"
+date: "2025-08-31"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+```{r}
+library(mvtnorm)
+library(sn)
+library(nortest)
+```
+
+
+```{r}
+# linear model X~GA e~N(0,1) p = 5 N = 1500 r_optimal = 0.3 normal(training) + p*normal+(1-p)*Binomial(-1.5,1.5)(test)
+#E-pvalue
+p_x <- 4
+mu <- 1
+Mu <- rep(mu,p_x)
+si <- 1
+Sigma <- diag(rep(si^2,p_x))
+N <- 1500
+si_error <-1
+elp <- 0.1
+level <- 0.05
+r_optimal <- 0.3
+
+set.seed(1)
+X_x=GA<-rmvnorm(N,sigma=Sigma)
+X <- cbind(rep(1,N),X_x)
+bet0=c(2,rep(1,p_x/2),rep(0.1,p_x/2))
+
+
+
+B = 1000
+
+
+MOE <- function(r,p_normal){
+  #r = r_optimal
+  #p_normal = 0.5
+  m = r*N
+  n = N - m
+
+  
+  pret_error_sq <- c(NA,B)
+  bias_sq <- c(NA,B)
+  T_mn <- c(NA,B)
+  sig_m_n <- c(NA,B)
+  p_value <- c(NA,B)
+  
+  for (i in 1:B) {
+    components <- rbinom(m, 1, p_normal)
+
+# Generate test mixture data
+error_test <- numeric(m)
+for (j in 1:m) {
+  if (components[j] == 1) {
+    error_test[j] <- rnorm(1, mean = 0, sd = 1)
+  } else {
+    error_test[j] <- sample(c(-1.5, 1.5), size = 1, replace = TRUE)
+  }
+}
+    error <- c(rnorm(n,0,si_error),error_test)
+    Y = as.vector(X%*%bet0) + error
+    #index_test <- sample(1:N, size=r*N, replace=F)
+    index_test <- c((n+1):N)
+    test_y <- Y[index_test]
+    test_x <- X[index_test,]
+    train_y <- Y[-index_test]
+    train_x <- X[-index_test,]
+    model <- lm(train_y~train_x-1)
+    
+    beta_hat <- as.vector(model$coefficients)
+    y_hat <- as.vector(test_x%*%beta_hat)
+    pret_error_sq_sample <- mean((test_y-y_hat)^2)
+    pret_error_sq[i] <- pret_error_sq_sample
+    bias_sq[i] <- (mean(test_y)-mean(y_hat))^2
+    
+    el_hat <- model$residuals
+    sig_hat_square <- sum(el_hat^2)/(n-1-p_x)
+    # sig_hat_square <- sum(el_hat^2)/(n-p_x-1)
+    #sig_hat_square <- si_error^2
+    mu_4_hat <- sum(el_hat^4)/n
+    sig_m_n_hat <- sqrt(mu_4_hat-sig_hat_square^2)
+    T_mn_Sample <- sqrt(m)*(pret_error_sq_sample-sig_hat_square)/(sig_m_n_hat)
+    T_mn[i] <- T_mn_Sample
+    sig_m_n[i] <- sig_m_n_hat
+    p_value[i] <- 1-pnorm(T_mn_Sample)
+  }
+E_pret_error_sq <- mean(pret_error_sq)
+E_bias_sq <- mean(bias_sq)
+sd_error <- sd(pret_error_sq)
+sd_bias <- sd(bias_sq)
+E_Tmn <- mean(T_mn)
+#Determine sample size by using pred_error_sq
+q_normal <- qnorm(1-level)
+#q_error <- quantile(T_mn,probs = 1-level,names = F)
+#use mean(sig_m_n_hat) substitude sig_m_n_hat in fourmula cause each loop gives different value.
+MOE_error <- q_normal*mean(sig_m_n)/sqrt(m)
+m_v <- q_normal^2*mean(sig_m_n)^2/(elp^2)
+E_p <- mean(p_value)
+SD_p <- sd(p_value)
+# qqnorm(T_mn, main = paste("pret_error_sq Q-Q Plot, m = ", m))
+# qqline(T_mn)
+#return(c(E_pret_error_sq,E_bias_sq,sd_error,sd_bias,MOE_error,m_v,m,E_Tmn,E_p,SD_p))
+return(c(E_pret_error_sq,E_bias_sq,MOE_error,E_Tmn,E_p,SD_p))
+}
+
+
+#calculate bias_square and error_square for different ratio r
+ga <- seq(0.1,0.5,by = 0.1)
+p_test <- seq(0.8,0.9,by = 0.01)
+E_plot <- matrix(NA,length(ga)*length(p_test),8)
+for(h in 1:length(p_test)){
+for (k in 1:length(ga)) {
+  l <- k+5*(h-1)
+  E_plot[l,] <- c(p_test[h],ga[k],MOE(r = ga[k],p_normal = p_test[h]))
+ }
+}
+#colnames(E_plot) <- c("r","E_er","E_bias","SD_er","SD_bias","MOE_er","m_v","m","E_Tmn","E_p","SD_p")
+colnames(E_plot) <- c("p_normal","r","E_er","E_bias","MOE_er","E_Tmn","E_p","SD_p")
+E_plot <- as.data.frame(E_plot)
+E_plot
+round(E_plot,4)
+```
+```{r}
+# linear model X~GA e~N(0,1) p = 5 N = 1500 r_optimal = 0.3 normal(training) + p*normal+(1-p)*exp(1)(test)
+#E-pvalue
+p_x <- 4
+mu <- 1
+Mu <- rep(mu,p_x)
+si <- 1
+Sigma <- diag(rep(si^2,p_x))
+N <- 1500
+si_error <-1
+elp <- 0.1
+level <- 0.05
+r_optimal <- 0.3
+
+set.seed(1)
+X_x=GA<-rmvnorm(N,sigma=Sigma)
+X <- cbind(rep(1,N),X_x)
+bet0=c(2,rep(1,p_x/2),rep(0.1,p_x/2))
+
+
+
+B = 1000
+
+
+MOE <- function(r,p_normal){
+  #r = r_optimal
+  #p_normal = 0.5
+  m = r*N
+  n = N - m
+
+  
+  pret_error_sq <- c(NA,B)
+  bias_sq <- c(NA,B)
+  T_mn <- c(NA,B)
+  sig_m_n <- c(NA,B)
+  p_value <- c(NA,B)
+  
+  for (i in 1:B) {
+    components <- rbinom(m, 1, p_normal)
+
+# Generate test mixture data
+error_test <- numeric(m)
+for (j in 1:m) {
+  if (components[j] == 1) {
+    error_test[j] <- rnorm(1, mean = 0, sd = 1)
+  } else {
+    error_test[j] <- rexp(1,rate = 1)
+  }
+}
+    error <- c(rnorm(n,0,si_error),error_test)
+    Y = as.vector(X%*%bet0) + error
+    #index_test <- sample(1:N, size=r*N, replace=F)
+    index_test <- c((n+1):N)
+    test_y <- Y[index_test]
+    test_x <- X[index_test,]
+    train_y <- Y[-index_test]
+    train_x <- X[-index_test,]
+    model <- lm(train_y~train_x-1)
+    
+    beta_hat <- as.vector(model$coefficients)
+    y_hat <- as.vector(test_x%*%beta_hat)
+    pret_error_sq_sample <- mean((test_y-y_hat)^2)
+    pret_error_sq[i] <- pret_error_sq_sample
+    bias_sq[i] <- (mean(test_y)-mean(y_hat))^2
+    
+    el_hat <- model$residuals
+    sig_hat_square <- sum(el_hat^2)/(n-1-p_x)
+    # sig_hat_square <- sum(el_hat^2)/(n-p_x-1)
+    #sig_hat_square <- si_error^2
+    mu_4_hat <- sum(el_hat^4)/n
+    sig_m_n_hat <- sqrt(mu_4_hat-sig_hat_square^2)
+    T_mn_Sample <- sqrt(m)*(pret_error_sq_sample-sig_hat_square)/(sig_m_n_hat)
+    T_mn[i] <- T_mn_Sample
+    sig_m_n[i] <- sig_m_n_hat
+    p_value[i] <- 1-pnorm(T_mn_Sample)
+  }
+E_pret_error_sq <- mean(pret_error_sq)
+E_bias_sq <- mean(bias_sq)
+sd_error <- sd(pret_error_sq)
+sd_bias <- sd(bias_sq)
+E_Tmn <- mean(T_mn)
+#Determine sample size by using pred_error_sq
+q_normal <- qnorm(1-level)
+#q_error <- quantile(T_mn,probs = 1-level,names = F)
+#use mean(sig_m_n_hat) substitude sig_m_n_hat in fourmula cause each loop gives different value.
+MOE_error <- q_normal*mean(sig_m_n)/sqrt(m)
+m_v <- q_normal^2*mean(sig_m_n)^2/(elp^2)
+E_p <- mean(p_value)
+SD_p <- sd(p_value)
+# qqnorm(T_mn, main = paste("pret_error_sq Q-Q Plot, m = ", m))
+# qqline(T_mn)
+#return(c(E_pret_error_sq,E_bias_sq,sd_error,sd_bias,MOE_error,m_v,m,E_Tmn,E_p,SD_p))
+return(c(E_pret_error_sq,E_bias_sq,MOE_error,E_Tmn,E_p,SD_p))
+}
+
+
+#calculate bias_square and error_square for different ratio r
+ga <- seq(0.1,0.5,by = 0.1)
+p_test <- seq(0.7,0.8,by = 0.01)
+E_plot <- matrix(NA,length(ga)*length(p_test),8)
+for(h in 1:length(p_test)){
+for (k in 1:length(ga)) {
+  l <- k+5*(h-1)
+  E_plot[l,] <- c(p_test[h],ga[k],MOE(r = ga[k],p_normal = p_test[h]))
+ }
+}
+#colnames(E_plot) <- c("r","E_er","E_bias","SD_er","SD_bias","MOE_er","m_v","m","E_Tmn","E_p","SD_p")
+colnames(E_plot) <- c("p_normal","r","E_er","E_bias","MOE_er","E_Tmn","E_p","SD_p")
+E_plot <- as.data.frame(E_plot)
+round(E_plot,4)
+```
+
